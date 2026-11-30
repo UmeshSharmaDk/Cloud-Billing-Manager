@@ -50,9 +50,9 @@ class Store(private val file: File, seed: () -> String) {
         load(text)
     }
 
-    fun setWorks(w: List<Work>) { works = w; save() }
+    fun saveWorks(w: List<Work>) { works = w; save() }
 
-    fun updateWork(id: String, f: (Work) -> Work) = setWorks(works.map { if (it.id == id) f(it) else it })
+    fun updateWork(id: String, f: (Work) -> Work) = saveWorks(works.map { if (it.id == id) f(it) else it })
 
     fun updateWorker(workId: String, workerId: String, f: (Worker) -> Worker) =
         updateWork(workId) { w -> w.copy(workers = w.workers.map { if (it.id == workerId) f(it) else it }) }

@@ -79,7 +79,7 @@ fun WorksScreen(s: Store, open: (String) -> Unit, roles: () -> Unit) {
             }
         }
     }
-    if (adding) NameDialog("New work", "Add work", "", { adding = false }) { s.setWorks(s.works + Work(newId(), it)); adding = false }
+    if (adding) NameDialog("New work", "Add work", "", { adding = false }) { s.saveWorks(s.works + Work(newId(), it)); adding = false }
 }
 
 @Composable
@@ -142,7 +142,7 @@ fun WorkScreen(s: Store, id: String, back: () -> Unit, openWorker: (String) -> U
         s.updateWork(id) { it.copy(name = n) }; renaming = false
     }
     if (deleting) ConfirmDialog("Delete ${work.name} and all its attendance?", "Delete work", { deleting = false }) {
-        s.setWorks(s.works.filter { it.id != id }); back()
+        s.saveWorks(s.works.filter { it.id != id }); back()
     }
 }
 
