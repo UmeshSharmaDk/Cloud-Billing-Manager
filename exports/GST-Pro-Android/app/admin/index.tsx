@@ -13,7 +13,7 @@ import { Figure } from "../(tabs)/index";
 
 type Stats = Record<string, number> & { recentUsers: User[] };
 export type CapacityRequest = { id: number; adminName: string; adminEmail: string; additionalUsers: number; amountInr: number; status: string; createdAt: string; grantedUserLimit?: number | null;
-  paymentStatus?: "unpaid" | "paid" | "failed"; paidAt?: string | null };
+  paymentStatus?: "unpaid" | "paid" | "test" | "failed"; paidAt?: string | null };
 
 type Client = { id: number; name: string; business: { name: string; lockDate: string | null } | null; sales?: number; invoices?: number; netGst?: number; receivable?: number;
   overdue?: number; filings?: Record<string, { filedAt: string } | undefined> };

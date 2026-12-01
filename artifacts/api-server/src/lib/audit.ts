@@ -42,6 +42,7 @@ export type AuditAction =
   | "capacity_request.approved"
   | "capacity_request.declined"
   | "capacity_request.paid"
+  | "capacity_request.test_paid"
   | "capacity_request.payment_failed"
   | "business.lock_date_changed"
   | "business.updated_by_admin"

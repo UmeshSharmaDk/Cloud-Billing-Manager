@@ -191,6 +191,13 @@ export async function isPlanExpired(user: PlanUser): Promise<boolean> {
   if (user.role === "superadmin") return false;
   // Older per-user settings still count if someone set them; the UI no longer offers them.
   if (user.role !== "admin" && user.subscriptionStatus === "expired") return true;
+  // A user's access hangs on their admin's: switching the admin off or deleting
+  // them shuts out the whole team, as a lapsed end date does.
+  if (user.role !== "admin" && user.createdByAdminId) {
+    const [admin] = await db.select({ isActive: usersTable.isActive, deletedAt: usersTable.deletedAt })
+      .from(usersTable).where(eq(usersTable.id, user.createdByAdminId)).limit(1);
+    if (!admin || !admin.isActive || admin.deletedAt) return true;
+  }
   return dayPassed(await planEndFor(user));
 }
 
