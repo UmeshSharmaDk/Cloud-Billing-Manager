@@ -2608,8 +2608,8 @@ const adminEmail = `admin${uniq}@example.test`;
     check("payu", "a signed callback for the wrong amount is not a payment", sqlValue(`SELECT payment_status FROM capacity_requests WHERE id=${capacity.data?.id}`) !== "paid");
     check("payu", "the test verifies its own signature", verifyPayuResponse(cfg, { ...reply, hash: sign(reply) }));
     const ok = await post({ ...reply, hash: sign(reply) });
-    check("payu", "a genuine PayU callback marks the request paid", ok.status === 303 && /payment=success/.test(ok.headers.get("location") ?? "") &&
-      sqlValue(`SELECT payment_status FROM capacity_requests WHERE id=${capacity.data?.id}`) === "paid");
+    check("payu", "a test-mode callback is recorded as a test payment, never as paid", ok.status === 303 && /payment=success/.test(ok.headers.get("location") ?? "") &&
+      sqlValue(`SELECT payment_status FROM capacity_requests WHERE id=${capacity.data?.id}`) === "test");
     check("payu", "payment does not add seats by itself", sqlValue(`SELECT user_limit FROM users WHERE id=${tenantAdminId}`) === "1");
     const appReply = { ...reply, udf2: "app" };
     const appSigned = crypto.createHash("sha512").update([cfg.salt, appReply.status, "", "", "", "", "", "", "", "", "app", appReply.udf1, appReply.email, appReply.firstname, appReply.productinfo, appReply.amount, appReply.txnid, cfg.key].join("|")).digest("hex");
@@ -2918,6 +2918,12 @@ const adminEmail = `admin${uniq}@example.test`;
   const cleared = await call("PATCH", path, { token: sa.token, body: { planEnd: null, confirmPassword: PASSWORD } });
   check("plans", "clearing the end date restores access",
     cleared.status === 200 && (await call("GET", "/customers", { token: mine.token })).status === 200, `status ${cleared.status}`);
+  sqlExec(`UPDATE users SET is_active=false WHERE id=${adm.userId}`);
+  check("plans", "switching an admin off refuses their users' sessions", (await call("GET", "/customers", { token: mine.token })).status === 403);
+  sqlExec(`UPDATE users SET is_active=true, deleted_at=now() WHERE id=${adm.userId}`);
+  check("plans", "and so does deleting the admin", (await call("GET", "/customers", { token: mine.token })).status === 403);
+  sqlExec(`UPDATE users SET deleted_at=NULL WHERE id=${adm.userId}`);
+  check("plans", "restoring the admin restores their users", (await call("GET", "/customers", { token: mine.token })).status === 200);
 
   sqlExec(`UPDATE users SET role='user', ${NOT_ENROLLED} WHERE id IN (${adm.userId}, ${sa.userId})`);
 }

@@ -31,11 +31,15 @@ export const payuCallback = [
       if (!request) return "failed";
       if (request.paymentStatus === "paid") return "success";
       const paid = body["status"] === "success" && Number(body["amount"]) === request.amountInr;
+      // In test mode the signing salt is PayU's published test salt, so anyone
+      // can sign a "success". Record it as a test payment, never as paid, so
+      // the superadmin is not shown money that was never taken.
+      const live = payuConfig().live;
       await db.update(capacityRequestsTable).set(paid
-        ? { paymentStatus: "paid", paidAt: new Date(), payuPaymentId: body["mihpayid"] ?? null }
+        ? { paymentStatus: live ? "paid" : "test", paidAt: new Date(), payuPaymentId: body["mihpayid"] ?? null }
         : { paymentStatus: "failed" }).where(eq(capacityRequestsTable.id, request.id));
       await recordAudit({
-        actorId: request.adminId, actorEmail: body["email"] ?? "", action: paid ? "capacity_request.paid" : "capacity_request.payment_failed",
+        actorId: request.adminId, actorEmail: body["email"] ?? "", action: paid ? (live ? "capacity_request.paid" : "capacity_request.test_paid") : "capacity_request.payment_failed",
         targetType: "capacity_request", targetId: request.id,
         details: { txnid: body["txnid"], payuId: body["mihpayid"] ?? null, amount: body["amount"], status: body["status"] },
       });

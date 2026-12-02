@@ -106,6 +106,7 @@ export const hi: Record<string, string> = {
   "(unregistered customer)": "(अपंजीकृत ग्राहक)",
   "Paid online": "ऑनलाइन भुगतान हुआ",
   "Not paid yet": "अभी भुगतान नहीं हुआ",
+  "Test payment only, no money taken": "केवल टेस्ट भुगतान, कोई पैसा नहीं लिया गया",
   "Yes": "हाँ",
   "No": "नहीं",
   "None": "कोई नहीं",
