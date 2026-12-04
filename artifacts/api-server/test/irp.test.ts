@@ -1,7 +1,7 @@
 /** node --import tsx test/irp.test.ts — the IRP client against a fake IRP that speaks NIC's protocol. */
 import { createServer } from "node:http";
 import { constants, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
-import { aesDecrypt, aesEncrypt, duplicateIrn, irpAuthenticate, irpCall, IRP_PATHS, IrpError } from "../src/lib/irp.ts";
+import { aesDecrypt, aesEncrypt, assertPublicIrpUrl, duplicateIrn, irpAuthenticate, irpCall, IRP_PATHS, IrpError } from "../src/lib/irp.ts";
 import { seal, unseal } from "../src/lib/secret-box.ts";
 
 let pass = 0, fail = 0;
@@ -60,6 +60,16 @@ catch (e) { check("a stale token carries code 1005, so the caller logs in again"
 
 try { await irpAuthenticate({ ...login, publicKey: "not a key".repeat(20) }); check("bad key is an error", false); }
 catch (e) { check("an unreadable public key says so", e instanceof IrpError && /public key/.test(e.message)); }
+
+for (const bad of ["http://8.8.8.8", "https://127.0.0.1:8443", "https://10.1.2.3", "https://169.254.169.254", "https://192.168.1.1",
+  "https://[::1]", "https://[fd00::1]", "https://[::ffff:127.0.0.1]", "https://[64:ff9b::7f00:1]", "https://user:pw@8.8.8.8", "not a url"]) {
+  let refused = false;
+  try { await assertPublicIrpUrl(bad); } catch (e) { refused = e instanceof IrpError; }
+  check(`IRP address ${bad} is refused`, refused);
+}
+let publicOk = true;
+try { await assertPublicIrpUrl("https://8.8.8.8/eivital"); } catch { publicOk = false; }
+check("a public https IRP address is accepted", publicOk);
 
 const box = seal("p@ss", "k1");
 check("secret box: round trip", unseal(box, "k1") === "p@ss" && !box.includes("p@ss"));

@@ -1,7 +1,7 @@
 import { db, irpCredentialsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { config } from "./config";
-import { IrpError, irpAuthenticate, irpCall, type IrpLogin, type IrpSession } from "./irp";
+import { IrpError, assertPublicIrpUrl, irpAuthenticate, irpCall, type IrpLogin, type IrpSession } from "./irp";
 import { seal, unseal } from "./secret-box";
 
 /** Tests point this at a fake IRP. */
@@ -15,6 +15,7 @@ export async function loadLogin(businessId: number): Promise<{ login: IrpLogin; 
   if (clientSecret === null || password === null) {
     throw new IrpError("The saved e-invoice login can no longer be read. Enter it again in Settings.");
   }
+  if (!override()) await assertPublicIrpUrl(row.baseUrl);
   const sek = row.sek ? unseal(row.sek, config.jwtSecret) : null;
   const live = row.authToken && sek && row.tokenExpiry && row.tokenExpiry.getTime() > Date.now() + 5 * 60_000;
   return {

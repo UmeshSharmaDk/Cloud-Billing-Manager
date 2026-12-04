@@ -42,6 +42,8 @@ export const TENANT_TABLE_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["purchases", "business_id"],
   ["payments", "business_id"],
   ["eway_bills", "business_id"],
+  ["irp_credentials", "business_id"],
+  ["return_filings", "business_id"],
   ["businesses", "id"],
 ];
 
@@ -79,6 +81,12 @@ export function rlsStatements(): string[] {
         `USING (${predicate}) WITH CHECK (${predicate})`,
     );
   }
+  // The audit log is append-only for the application: it may add entries but
+  // never change or remove one. Only the schema owner can.
+  out.push(
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gst_app') THEN ` +
+      `REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM gst_app; END IF; END $$`,
+  );
   return out;
 }
 

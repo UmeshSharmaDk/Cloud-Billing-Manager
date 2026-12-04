@@ -26,7 +26,7 @@ import rateLimit from "express-rate-limit";
 // serialising every attempt on one account behind the first and parking a pooled
 // connection for each, and it would be rolled back along with a 5xx.
 import { rootDb as db, loginAttemptsTable } from "@workspace/db";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, notLike, or, sql } from "drizzle-orm";
 
 /** Failures tolerated inside the window before an account starts locking. */
 const FAILURE_THRESHOLD = 10;
@@ -71,6 +71,26 @@ export const loginKey = (email: string, ip: string | undefined) =>
  */
 export const mfaKey = (userId: number) => `mfa:${userId}`;
 export const registerKey = (email: string) => `register:${email.toLowerCase().slice(0, 200)}`;
+/**
+ * Failed logins for one address from every source, over a day. Never locks
+ * (that would let anyone lock anyone out); it only tells the owner when
+ * someone is guessing from many addresses, which `loginKey` cannot see.
+ * Keyed on the address rather than the account so a taken and a free address
+ * cost the same work.
+ */
+export const accountKey = (email: string) => `acct:${email.toLowerCase().slice(0, 200)}`;
+const ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** The failure count at which the owner is emailed, once per window. */
+export const ACCOUNT_ALERT_AT = 20;
+
+/** Count one failed login against the address; returns the count so far today. */
+export async function countAccountFailure(email: string): Promise<number> {
+  try {
+    return (await incrementCounter(accountKey(email), ACCOUNT_WINDOW_MS))?.failures ?? 0;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Failed auth attempts tolerated from one address per window.
@@ -247,9 +267,9 @@ export async function anyLocked(keys: string[]): Promise<Date | null> {
  * The upsert resets the counter when the last failure fell outside the window,
  * so occasional typos never accumulate into a lockout.
  */
-async function incrementCounter(key: string) {
+async function incrementCounter(key: string, windowMs = WINDOW_MS) {
   const now = new Date();
-  const windowStart = new Date(now.getTime() - WINDOW_MS);
+  const windowStart = new Date(now.getTime() - windowMs);
 
   const [row] = await db
     .insert(loginAttemptsTable)
@@ -374,12 +394,16 @@ export async function reserveAttempt(keys: string[]): Promise<Date | null> {
 export async function pruneLoginAttempts(): Promise<number> {
   const now = new Date();
   const windowStart = new Date(now.getTime() - WINDOW_MS);
+  const accountWindowStart = new Date(now.getTime() - ACCOUNT_WINDOW_MS);
 
   const deleted = await db
     .delete(loginAttemptsTable)
     .where(
       and(
-        lt(loginAttemptsTable.firstFailureAt, windowStart),
+        or(
+          and(notLike(loginAttemptsTable.key, "acct:%"), lt(loginAttemptsTable.firstFailureAt, windowStart)),
+          and(like(loginAttemptsTable.key, "acct:%"), lt(loginAttemptsTable.firstFailureAt, accountWindowStart)),
+        ),
         or(isNull(loginAttemptsTable.lockedUntil), lt(loginAttemptsTable.lockedUntil, now)),
       ),
     )

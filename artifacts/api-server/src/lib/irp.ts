@@ -13,6 +13,8 @@
  * its own login; add it here once a provider is chosen.
  */
 import { constants, createCipheriv, createDecipheriv, publicEncrypt, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { BlockList, isIP } from "node:net";
 
 export const IRP_SANDBOX = "https://einv-apisandbox.nic.in";
 
@@ -21,6 +23,34 @@ export type IrpLogin = {
   username: string; password: string; publicKey: string;
 };
 export type IrpSession = { authToken: string; sek: Buffer; expiresAt: Date };
+
+/** Loopback, private, link-local, carrier-grade NAT, multicast and reserved ranges. */
+const NOT_PUBLIC = new BlockList();
+for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const) NOT_PUBLIC.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) NOT_PUBLIC.addSubnet(net, bits, "ipv6");
+
+/**
+ * The IRP address is typed in by the business, and the server posts to it.
+ * Refuse anything but https to a host whose every address is public, so the
+ * setting cannot be used to reach the server's own network.
+ * ponytail: checked at lookup time, so a host that re-points its DNS between
+ * this check and the connect slips through; pin the resolved address if that matters.
+ */
+export async function assertPublicIrpUrl(url: string): Promise<void> {
+  const refuse = () => new IrpError("That is not the address of a public e-invoice server. Use the https address NIC or your GSP gave you.");
+  let u: URL;
+  try { u = new URL(url); } catch { throw refuse(); }
+  if (u.protocol !== "https:" || u.username || u.password) throw refuse();
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => []);
+  // BlockList matches IPv4 against IPv4-mapped IPv6 subnets, so mapped and NAT64
+  // addresses (::ffff:…, 64:ff9b::…) are refused by prefix instead.
+  const blocked = (a: { address: string; family: number }) => a.family === 6
+    ? /^(::ffff:|64:ff9b::)/i.test(a.address) || NOT_PUBLIC.check(a.address, "ipv6")
+    : NOT_PUBLIC.check(a.address, "ipv4");
+  if (!addresses.length || addresses.some(blocked)) throw refuse();
+}
 
 export class IrpError extends Error {
   code?: string;

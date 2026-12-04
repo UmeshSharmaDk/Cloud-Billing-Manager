@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, invoicesTable, businessesTable, customersTable, productsTable, invoiceCountersTable } from "@workspace/db";
+import { db, invoicesTable, businessesTable, customersTable, productsTable, invoiceCountersTable, auditLogTable } from "@workspace/db";
 import { eq, ilike, and, count, gte, lte, desc, sql } from "drizzle-orm";
 import { requireAuth, requireBusiness } from "./auth";
 import { validateBody, validateQuery, validateParams } from "../middleware/validate";
@@ -385,6 +385,10 @@ export async function upiPayment(invoice: any) {
   return { link, amount: toJson(due), qr: await QRCode.toDataURL(link, { margin: 1, width: 240 }) };
 }
 
+const IST_MS = 5.5 * 3600_000;
+const DAY_MS = 86_400_000;
+const INVOICE_EMAIL_DAILY_LIMIT = Number(process.env["INVOICE_EMAIL_DAILY_LIMIT"] ?? 100);
+
 // POST /invoices/:id/email — send the invoice summary to the customer.
 router.post("/:id/email", requireAuth, requireBusiness, validateParams(IdParam), validateBody(EmailInvoiceBody), async (req: Req, res) => {
   const [invoice] = await db.select().from(invoicesTable)
@@ -398,6 +402,15 @@ router.post("/:id/email", requireAuth, requireBusiness, validateParams(IdParam),
     to = c?.email;
   }
   if (!to) return res.status(400).json({ error: "This customer has no email address. Add one to the customer, or enter it here." });
+  // Every send goes out from the platform's own mailbox, so a daily cap per
+  // business keeps one account from using it to spam. Counted from the audit
+  // log, which records each send; the day is the Indian one.
+  const istMidnight = new Date(Math.floor((Date.now() + IST_MS) / DAY_MS) * DAY_MS - IST_MS);
+  const [{ sent }] = await db.select({ sent: count() }).from(auditLogTable).where(and(
+    eq(auditLogTable.businessId, req.businessId), eq(auditLogTable.action, "invoice.emailed"), gte(auditLogTable.createdAt, istMidnight)));
+  if (Number(sent) >= INVOICE_EMAIL_DAILY_LIMIT) {
+    return res.status(429).json({ error: `You've emailed ${INVOICE_EMAIL_DAILY_LIMIT} invoices today, the daily limit. It resets at midnight.`, code: "email_limit" });
+  }
   const [business] = await db.select({ name: businessesTable.name }).from(businessesTable).where(eq(businessesTable.id, req.businessId)).limit(1);
   const upi = await upiPayment(invoice);
   const money = (v: unknown) => paise(dec(v)).toFixed(2);
@@ -412,7 +425,7 @@ router.post("/:id/email", requireAuth, requireBusiness, validateParams(IdParam),
     logger.error({ ...describeMailError(err), invoiceId: invoice.id }, "Could not email invoice");
     return res.status(502).json({ error: "The email could not be sent. Try again in a few minutes." });
   }
-  await recordAudit({ ...actorFrom(req), action: "invoice.emailed", targetType: "invoice", targetId: invoice.id, details: { to } });
+  await recordAudit({ ...actorFrom(req), action: "invoice.emailed", targetType: "invoice", targetId: invoice.id, businessId: req.businessId, details: { to } });
   return res.json({ success: true, to });
 });
 
