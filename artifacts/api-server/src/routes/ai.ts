@@ -27,6 +27,10 @@ function aiRoute(handler: (req: Req, res: express.Response) => Promise<unknown>)
   return async (req: Req, res: express.Response) => {
     const businessId = req.businessId ?? req.user?.businessId;
     if (!businessId) return res.status(400).json({ error: "No business" });
+    // requireBusiness checks this on the other routes; bill scan and HSN skip it.
+    if ((req.user as { mfaRequired?: boolean } | undefined)?.mfaRequired) {
+      return res.status(403).json({ error: "Your administrator asks everyone to set up two-factor sign-in. Sign in on the website and open Security to set it up.", code: "mfa_enrolment_required" });
+    }
     if (!aiConfigured()) return res.status(503).json({ error: "AI isn't set up yet. Ask your administrator to add the AI key.", code: "ai_off" });
     if (!takeAiCredit(businessId)) {
       return res.status(429).json({ error: "You've used today's AI limit. It resets at midnight.", code: "ai_limit" });
@@ -226,11 +230,19 @@ const BILL_SCHEMA = {
 
 const BILL_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"];
 
-router.post("/bill", requireAuth, express.raw({ type: BILL_TYPES, limit: "10mb" }), aiRoute(async (req, res) => {
-  const mimeType = String(req.headers["content-type"] ?? "").split(";")[0]!.trim();
-  if (!Buffer.isBuffer(req.body) || !req.body.length || !BILL_TYPES.includes(mimeType)) {
-    return res.status(400).json({ error: "Send a photo (JPEG, PNG, WebP or HEIC) or a PDF of the bill." });
+const billMime = (req: express.Request) => String(req.headers["content-type"] ?? "").split(";")[0]!.trim();
+
+/** Refuses an empty or unsupported upload before an AI credit is spent on it. */
+function requireBillFile(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!Buffer.isBuffer(req.body) || !req.body.length || !BILL_TYPES.includes(billMime(req))) {
+    res.status(400).json({ error: "Send a photo (JPEG, PNG, WebP or HEIC) or a PDF of the bill." });
+    return;
   }
+  next();
+}
+
+router.post("/bill", requireAuth, express.raw({ type: BILL_TYPES, limit: "10mb" }), requireBillFile, aiRoute(async (req, res) => {
+  const mimeType = billMime(req);
   const lang = req.query["lang"] === "hi" ? "hi" : "en";
   const reply = await generate({
     system: "You read Indian GST purchase bills (tax invoices from suppliers) and copy what they say into JSON. Copy, never guess: " +

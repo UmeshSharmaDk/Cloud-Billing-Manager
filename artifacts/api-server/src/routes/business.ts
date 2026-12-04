@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { requireAuth, requireBusiness } from "./auth";
 import { validateBody } from "../middleware/validate";
 import { UpdateBusinessBody, SaveIrpLoginBody } from "../schemas";
-import { IRP_SANDBOX, IrpError, irpAuthenticate } from "../lib/irp";
+import { IRP_SANDBOX, IrpError, assertPublicIrpUrl, irpAuthenticate } from "../lib/irp";
 import { saveLogin } from "../lib/irp-store";
 import { recordAudit, actorFrom } from "../lib/audit";
 import type { TenantRequest, IdParams } from "../lib/http";
@@ -52,7 +52,9 @@ router.put("/irp", requireAuth, requireBusiness, validateBody(SaveIrpLoginBody),
   if (!business?.gstin) return res.status(400).json({ error: "Add the business GSTIN in Settings first." });
   const login = { ...req.body, baseUrl: (req.body.baseUrl ?? IRP_SANDBOX).replace(/\/+$/, ""), gstin: business.gstin.toUpperCase() };
   try {
-    await irpAuthenticate({ ...login, baseUrl: process.env["IRP_BASE_URL"]?.trim() || login.baseUrl });
+    const override = process.env["IRP_BASE_URL"]?.trim();
+    if (!override) await assertPublicIrpUrl(login.baseUrl);
+    await irpAuthenticate({ ...login, baseUrl: override || login.baseUrl });
   } catch (err) {
     return res.status(400).json({ error: `Not saved. ${err instanceof IrpError ? err.message : "The login could not be checked."}` });
   }

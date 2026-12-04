@@ -253,6 +253,24 @@ export function passwordResetMessage(to: string, link: string): Message {
   };
 }
 
+/** Many failed sign-ins on one account, from anywhere, within a day. */
+export function failedSignInsMessage(to: string, failures: number): Message {
+  return {
+    to,
+    subject: "Failed sign-ins on your Billing Pilot account",
+    text: [
+      "Hello,",
+      "",
+      `There have been ${failures} failed attempts to sign in to this Billing Pilot`,
+      "account in the last day. If that was you, there is nothing to do.",
+      "",
+      "If it was not, someone may be guessing your password. Change it in",
+      "Settings > Security, and turn on two-factor sign-in there so a password",
+      "alone is not enough.",
+    ].join("\n"),
+  };
+}
+
 /** An invoice summary sent to the customer, with a UPI link when something is due. */
 export function invoiceMessage(to: string, inv: {
   business: string; number: string; date: string; dueDate?: string | null;

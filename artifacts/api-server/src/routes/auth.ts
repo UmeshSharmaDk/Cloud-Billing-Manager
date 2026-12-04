@@ -24,7 +24,7 @@ import {
   generateTotpSecret, matchTotp, otpauthUri, generateRecoveryCodes, hashRecoveryCode, looksLikeTotp,
 } from "../lib/mfa";
 import { validatePassword } from "../lib/password-policy";
-import { sendQuietly, verificationMessage, alreadyRegisteredMessage, passwordResetMessage } from "../lib/mailer";
+import { sendQuietly, verificationMessage, alreadyRegisteredMessage, passwordResetMessage, failedSignInsMessage } from "../lib/mailer";
 import type { AuthedRequest } from "../lib/http";
 import { openTenantScope } from "../middleware/tenant-scope";
 import {
@@ -38,11 +38,22 @@ import {
   consumeBudget,
   userKey,
   mfaKey,
+  accountKey,
+  countAccountFailure,
+  ACCOUNT_ALERT_AT,
   loginKey,
   registerKey,
 } from "../middleware/rate-limit";
 
 const router = Router();
+
+/**
+ * The session token in a response body, for the Android app only. The app sends
+ * no Origin header and keeps the token itself; a browser always sends one on a
+ * POST and has the HttpOnly cookie, so giving page script a copy would only
+ * hand it to any script that ever ran there.
+ */
+const nativeToken = (req: { headers: Record<string, unknown> }, token: string) => (req.headers["origin"] ? undefined : token);
 
 /**
  * Handlers that run after `requireAuth`. The middleware below take a bare
@@ -163,7 +174,8 @@ const PLAN_EXPIRED_MESSAGE =
 
 const dayPassed = (day: string | null) => {
   if (!day) return false;
-  const end = new Date(`${day}T23:59:59.999Z`);
+  // The last day is an Indian calendar day: it ends at midnight IST.
+  const end = new Date(`${day}T23:59:59.999+05:30`);
   return !Number.isNaN(end.getTime()) && end.getTime() < Date.now();
 };
 
@@ -426,6 +438,7 @@ router.post("/login", authIpLimiter, validateBody(LoginBody), async (req: Req, r
     // Spend the same work as a real verification so the response time does not
     // reveal whether the address has an account.
     await spendVerificationTime(password);
+    await countAccountFailure(normalisedEmail);
     return res.status(401).json({ error: "Invalid credentials" });
   }
 
@@ -433,10 +446,14 @@ router.post("/login", authIpLimiter, validateBody(LoginBody), async (req: Req, r
   if (!valid) {
     // Not `userKey`: that one guards step-up and change-password, and a failed
     // login is by definition made by someone who is not the account's owner.
+    // The day-long count across every source only warns the owner; it never locks.
+    if ((await countAccountFailure(normalisedEmail)) === ACCOUNT_ALERT_AT) {
+      void sendQuietly(failedSignInsMessage(user.email, ACCOUNT_ALERT_AT));
+    }
     return res.status(401).json({ error: "Invalid credentials" });
   }
 
-  await clearFailures([attemptKey, userKey(user.id)]);
+  await clearFailures([attemptKey, userKey(user.id), accountKey(normalisedEmail)]);
 
   // The password was correct but is still stored under the superseded SHA-256
   // scheme (or weaker Argon2 parameters). This is the only moment we hold the
@@ -465,7 +482,7 @@ router.post("/login", authIpLimiter, validateBody(LoginBody), async (req: Req, r
 
   const token = generateToken(user.id, user.role, user.tokenVersion);
   setSessionCookies(res, token);
-  return res.json({ token, user: mapUser(user) });
+  return res.json({ token: nativeToken(req, token), user: mapUser(user) });
 });
 
 /**
@@ -545,7 +562,7 @@ router.post("/mfa/login", authIpLimiter, validateBody(MfaLoginBody), async (req:
 
   const token = generateToken(user.id, user.role, user.tokenVersion);
   setSessionCookies(res, token);
-  return res.json({ token, user: mapUser(user) });
+  return res.json({ token: nativeToken(req, token), user: mapUser(user) });
 });
 
 
@@ -621,7 +638,7 @@ router.post("/mfa/enable", requireAuth, validateBody(MfaCodeBody), async (req: R
 
   const token = generateToken(updated.id, updated.role, updated.tokenVersion);
   setSessionCookies(res, token);
-  return res.json({ recoveryCodes, token });
+  return res.json({ recoveryCodes, token: nativeToken(req, token) });
 });
 
 /**

@@ -1872,6 +1872,8 @@ const adminEmail = `admin${uniq}@example.test`;
   check("login-csrf", "the app's own origin still signs in", own.status === 200 && hasSession(own), `status ${own.status}`);
   const native = await post(json, JSON.stringify(creds));
   check("login-csrf", "as does a client that sends no origin at all", native.status === 200, `status ${native.status}`);
+  check("login-csrf", "a browser gets the session only as an HttpOnly cookie, never in the body", (await own.json()).token === undefined);
+  check("login-csrf", "the app, which sends no origin, gets it in the body", typeof (await native.json()).token === "string");
 
   const form = await post({ "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams(creds));
   check("login-csrf", "a plain HTML form post is not accepted as a login", form.status === 400 && !hasSession(form),
@@ -2928,6 +2930,22 @@ const adminEmail = `admin${uniq}@example.test`;
   sqlExec(`UPDATE users SET role='user', ${NOT_ENROLLED} WHERE id IN (${adm.userId}, ${sa.userId})`);
 }
 
+// === guessing one password from many addresses ===============================
+{
+  const target = await register("spread");
+  const alerts = () => outbox().filter((m) => m.to === target.email && /Failed sign-ins/.test(m.subject ?? "")).length;
+  for (let i = 1; i <= 19; i++) {
+    await call("POST", "/auth/login", { headers: { "x-forwarded-for": `198.51.100.${i}` }, body: { email: target.email, password: "wrong-guess-from-afar" } });
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  check("spread guessing", "no alert below the threshold", alerts() === 0);
+  const last = await call("POST", "/auth/login", { headers: { "x-forwarded-for": "198.51.100.20" }, body: { email: target.email, password: "wrong-guess-from-afar" } });
+  await new Promise((r) => setTimeout(r, 300));
+  check("spread guessing", "the owner is emailed once failures from many addresses reach the threshold", alerts() === 1 && last.status === 401, String(alerts()));
+  const owner = await call("POST", "/auth/login", { headers: { "x-forwarded-for": "198.51.100.99" }, body: { email: target.email, password: PASSWORD } });
+  check("spread guessing", "the alert never locks the owner out", owner.status === 200, `status ${owner.status}`);
+}
+
 // === frozen books and the transaction audit trail ===========================
 {
   const adm = await register("lockadmin");
@@ -3324,6 +3342,11 @@ const adminEmail = `admin${uniq}@example.test`;
     sent.status === 200 && outbox().some((m) => m.to === "buyer@example.test" && m.subject.startsWith(`Invoice ${aInv.invoiceNumber}`) && m.text.includes("Balance due")), `status ${sent.status}`);
   const cross = await call("POST", `/invoices/${aInv.id}/email`, { token: (await register("mailother")).token, body: { to: "x@example.test" } });
   check("invoice email", "another business cannot email it", cross.status === 404, `status ${cross.status}`);
+  sqlExec(`INSERT INTO audit_log (actor_id, actor_email, action, target_type, target_id, business_id, details)
+    SELECT 0, 'cap@example.test', 'invoice.emailed', 'invoice', ${aInv.id}, business_id, '{}'::jsonb FROM invoices, generate_series(1, 100) WHERE id = ${aInv.id}`);
+  const capped = await call("POST", `/invoices/${aInv.id}/email`, { token: alice.token, body: { to: "buyer@example.test" } });
+  check("invoice email", "a business is stopped at its daily email limit", capped.status === 429 && capped.data?.code === "email_limit", `status ${capped.status}`);
+  sqlExec(`DELETE FROM audit_log WHERE actor_email = 'cap@example.test'`);
 
   const summary = await call("GET", "/dashboard/summary", { token: alice.token });
   const stats = await call("GET", "/dashboard/stats", { token: alice.token });
