@@ -3240,6 +3240,8 @@ const adminEmail = `admin${uniq}@example.test`;
   const bad = await call("GET", "/updates/manifest", { headers: { "expo-platform": "web", "expo-runtime-version": "1" } });
   check("app updates", "the update manifest refuses an unknown platform", bad.status === 400);
   check("app updates", "the APK check needs a signed-in user", (await call("GET", "/app/android/latest")).status === 401);
+  const ios = await fetch(`${B}/app/ios/download`, { redirect: "manual" });
+  check("app updates", "the iPhone QR link redirects without signing in", ios.status === 302 && !!ios.headers.get("location"));
 }
 
 // === PDF bills from the app: the server reads the text, saving moves stock ===

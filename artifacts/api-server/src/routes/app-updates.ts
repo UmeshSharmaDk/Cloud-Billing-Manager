@@ -10,7 +10,9 @@ import { logger } from "../lib/logger";
  *   which checks on every launch, so JavaScript changes reach phones without
  *   a reinstall;
  * - /app/android/latest tells a signed-in app about the newest APK, which it
- *   offers to download and install.
+ *   offers to download and install;
+ * - /app/android/download and /app/ios/download are the fixed links printed in
+ *   the download QR codes, so the codes never need reprinting.
  *
  * Both are published by CI to the repository's public `android-app` GitHub
  * release (see .github/workflows/android-app-update.yml), not deployed with the
@@ -81,6 +83,28 @@ router.get("/app/android/latest", requireAuth, async (_req, res) => {
     logger.warn({ err }, "Could not read the Android release");
     return res.status(502).json({ error: "Could not check for app updates." });
   }
+});
+
+/** Public: the QR code's link. Sends the phone straight to the newest APK, whose file name changes each build. */
+router.get("/app/android/download", async (_req, res) => {
+  try {
+    const latest = await releaseJson("latest.json");
+    if (!latest) return res.status(404).send("The Android app has not been published yet.");
+    res.setHeader("Cache-Control", "no-store");
+    return res.redirect(302, `${RELEASE}/${latest.apkFile}`);
+  } catch (err) {
+    logger.warn({ err }, "Could not read the Android release");
+    return res.status(502).send("Could not reach the Android download. Please try again in a minute.");
+  }
+});
+
+/**
+ * Public: the iPhone QR code's link. There is no iOS build yet, so it opens the
+ * website; set IOS_APP_URL to the App Store or TestFlight link once one exists.
+ */
+router.get("/app/ios/download", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.redirect(302, process.env.IOS_APP_URL || "/");
 });
 
 export default router;
