@@ -167,5 +167,5 @@ overrides:
   "ip-address@<10.7.4": "10.7.6"
   # Express still allows the older release blocked by the package firewall.
   "proxy-addr@<2.0.8": "2.0.8"
-  # argon2 > cross-env pulls cross-spawn 7.0.x (GHSA-ghv9-86vm-4v8m).
-  "cross-spawn@>=7.0.0 <7.1.0": ">=7.1.0"
+  # argon2 > cross-env pulls cross-spawn 7.0.x (GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f).
+  "cross-spawn@>=7.0.0 <7.1.1": ">=7.1.1"
