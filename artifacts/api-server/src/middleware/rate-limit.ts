@@ -160,6 +160,37 @@ function positiveIntFromEnv(name: string, fallback: number): number {
 }
 
 /**
+ * Requests one address may make to the API per minute, on any route.
+ *
+ * The outer bound for what the other limiters never see: the public routes (app
+ * download, update manifest, PayU checkout and callback, health) and signed-in
+ * routes that carry no business (users, admin, superadmin, PDF import). It runs
+ * before the body is read, so a flood is turned away cheaply. Held in process
+ * memory, per instance. Every address behind one office NAT shares it, so the
+ * default sits well above what a busy team reaches.
+ */
+export const apiIpLimiter: ReturnType<typeof rateLimit> = rateLimit({
+  windowMs: 60_000,
+  limit: positiveIntFromEnv("API_RATE_LIMIT_MAX", 600),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many requests. Slow down and try again shortly." },
+});
+
+/**
+ * PDFs one account may have read per minute. Each one is up to 10 MB parsed on
+ * the server, and the route has no business, so the tenant limits miss it.
+ */
+export const pdfTextLimiter: ReturnType<typeof rateLimit> = rateLimit({
+  windowMs: 60_000,
+  limit: positiveIntFromEnv("PDF_RATE_LIMIT_MAX", 20),
+  keyGenerator: (req) => `pdf:${(req as any).user.id}`,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many PDFs at once. Wait a minute and try again." },
+});
+
+/**
  * Requests one business may make per minute, split into reads and writes.
  *
  * Nothing limited an authenticated caller. A registered tenant could script

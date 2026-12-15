@@ -45,7 +45,7 @@ its database only from the migrations and fails if they disagree with the schema
 - Optional env: `MIGRATION_DATABASE_URL` (see Schema changes), `DEMO_REQUEST_TO` (who receives
   "Book a demo" requests; defaults to `MAIL_FROM`), `ERROR_ALERT_TO` (emailed when the server answers 500,
   at most every ten minutes), `HOUSEKEEPING_INTERVAL_MS` (default 15 minutes; also when payment reminders go out), `COOKIE_SAME_SITE` (lax | strict | none), `APP_BASE_URL`, `TRUST_PROXY` (reverse-proxy hops
-  for the client address, default 1), `AUTH_RATE_LIMIT_MAX` (default 30), `REGISTER_RATE_LIMIT_MAX`,
+  for the client address, default 1), `API_RATE_LIMIT_MAX` (requests per minute per address on any API route, default 600), `PDF_RATE_LIMIT_MAX` (PDF imports per minute per account, default 20), `AUTH_RATE_LIMIT_MAX` (default 30), `REGISTER_RATE_LIMIT_MAX`,
   `TENANT_WRITE_RATE_LIMIT_MAX`, `TENANT_READ_RATE_LIMIT_MAX`, `TENANT_MAX_IN_FLIGHT` (default 16, keep below
   `DB_POOL_MAX`), `DISABLE_BREACH_CHECK` (skips the Have I Been Pwned lookup on new passwords), `NODE_ENV`
 - AI (optional): `GOOGLE_API_KEY` turns on the AI features (Google Gemini, the same key the CRM uses). Without it they
