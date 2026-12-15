@@ -236,6 +236,8 @@ jobs:
       # 40-request burst from one address, so it needs the same headroom. The
       # per-recipient mail budget is fixed and is what the suite asserts on.
       REGISTER_RATE_LIMIT_MAX: "500"
+      # Every request of the suite comes from one address, far past a person's pace.
+      API_RATE_LIMIT_MAX: "100000"
       # Public sign-up is closed in production; the suite creates its test
       # businesses through it, so it is opened for this job only.
       ALLOW_PUBLIC_REGISTRATION: "true"
@@ -408,7 +410,7 @@ jobs:
           env -i PATH="$PATH" PORT="$PORT" NODE_ENV=production \
             APP_DATABASE_URL="$APP_DATABASE_URL" SESSION_SECRET="$(openssl rand -base64 48)" \
             ALLOWED_ORIGINS="$ALLOWED_ORIGINS" MAIL_OUTBOX_PATH="$MAIL_OUTBOX_PATH" MAIL_FROM="$MAIL_FROM" HOUSEKEEPING_INTERVAL_MS=2000 \
-            DISABLE_BREACH_CHECK="$DISABLE_BREACH_CHECK" AUTH_RATE_LIMIT_MAX="$AUTH_RATE_LIMIT_MAX" \
+            DISABLE_BREACH_CHECK="$DISABLE_BREACH_CHECK" AUTH_RATE_LIMIT_MAX="$AUTH_RATE_LIMIT_MAX" API_RATE_LIMIT_MAX="$API_RATE_LIMIT_MAX" \
             REGISTER_RATE_LIMIT_MAX="$REGISTER_RATE_LIMIT_MAX" ALLOW_PUBLIC_REGISTRATION="$ALLOW_PUBLIC_REGISTRATION" IRP_BASE_URL=http://127.0.0.1:8098 \
             GOOGLE_API_KEY=ci-fake AI_API_BASE="http://127.0.0.1:$AI_FAKE_PORT" \
             node artifacts/api-server/dist/index.mjs > /tmp/api.log 2>&1 &

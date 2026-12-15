@@ -16,6 +16,7 @@ import { alertServerError } from "./lib/error-alerts";
 import { payuCallback, payuCheckout } from "./routes/payu-callback";
 import { sendQuietly } from "./lib/mailer";
 import { csrfProtection, issueCsrfCookie, requireAllowedOrigin } from "./middleware/csrf";
+import { apiIpLimiter } from "./middleware/rate-limit";
 
 const app: Express = express();
 
@@ -149,6 +150,9 @@ app.use(
     maxAge: 86_400,
   }),
 );
+
+// Per address, on every API route, before anything else is done for the request.
+app.use("/api", apiIpLimiter);
 
 // PayU's result arrives as a cross-site form POST; it is verified by signature.
 app.post("/api/payments/payu/callback", ...payuCallback);

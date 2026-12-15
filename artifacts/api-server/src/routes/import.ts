@@ -1,6 +1,7 @@
 import express, { Router, type IRouter } from "express";
 import { requireAuth } from "./auth";
 import { PdfTextError, pdfText } from "../lib/pdf-text";
+import { pdfTextLimiter } from "../middleware/rate-limit";
 
 const router: IRouter = Router();
 
@@ -8,7 +9,7 @@ const router: IRouter = Router();
  * POST /import/pdf-text, body: the PDF itself (application/pdf, up to 10 MB,
  * the website's import ceiling). Answers `{ text }`. Nothing is stored.
  */
-router.post("/pdf-text", requireAuth, express.raw({ type: "application/pdf", limit: "10mb" }), async (req, res) => {
+router.post("/pdf-text", requireAuth, pdfTextLimiter, express.raw({ type: "application/pdf", limit: "10mb" }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "Send the PDF as the request body, with Content-Type application/pdf." });
   try {
     const text = await pdfText(new Uint8Array(req.body));
